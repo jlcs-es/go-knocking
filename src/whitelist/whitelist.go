@@ -3,6 +3,7 @@ package whitelist
 import (
 	"encoding/binary"
 	"fmt"
+	"log"
 	"net/netip"
 	"time"
 
@@ -45,6 +46,11 @@ func normalizeIP(ipOrCIDR string) (string, error) {
 		return address.String(), nil
 	}
 	return "", fmt.Errorf("failure normalizing IP or CIDR [%s]: %v ; %v", ipOrCIDR, err1, err2)
+}
+
+func (w *WhitelistVault) Close() error {
+	log.Print("closing whitelist vault db file...")
+	return w.db.Close()
 }
 
 func (w *WhitelistVault) InsertEntry(ipOrCIDR string, expirationTime int64) error {

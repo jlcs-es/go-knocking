@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -25,14 +29,15 @@ func main() {
 	}
 	config, err := config.LoadConfiguration(config_path)
 	if err != nil {
-		log.Fatalf("failed to load configuration: %v", err)
+		log.Panicf("failed to load configuration: %v", err)
 	}
 
 	// Open WhitelistVault
 	wlVault, err := whitelist.OpenVault(config.Whitelist.StoragePath)
 	if err != nil {
-		log.Fatalf("failed to open whitelist vault: %v", err)
+		log.Panicf("failed to open whitelist vault: %v", err)
 	}
+	defer wlVault.Close()
 
 	// Set up vault cleanup
 	go func() {
@@ -41,7 +46,7 @@ func main() {
 			log.Print("Vault cleanup start")
 			count, err := wlVault.CleanInvalidOrExpired()
 			if err != nil {
-				log.Fatalf("failure cleaning whitelist vault: %v", err)
+				log.Panicf("failure cleaning whitelist vault: %v", err)
 			}
 			log.Printf("Vault cleanup finished: %d", count)
 		}
@@ -63,7 +68,7 @@ func main() {
 		err = r.SetTrustedProxies(config.Server.TrustedProxies)
 	}
 	if err != nil {
-		log.Fatalf("failed to set trusted proxies: %v", err)
+		log.Panicf("failed to set trusted proxies: %v", err)
 	}
 
 	// Set CORS
@@ -83,10 +88,41 @@ func main() {
 	r.POST("/knock", handler.PostKnock)
 	r.GET("/whitelist", handler.GetWhitelist)
 
-	// Start server on port 8080 (default)
-	if err := r.Run(); err != nil {
-		log.Fatalf("failed to run server: %v", err)
+	// Graceful shutdown server
+
+	srv := &http.Server{
+		Addr:    ":8080",
+		Handler: r,
 	}
+
+	// Initializing the server in a goroutine so that
+	// it won't block the graceful shutdown handling below
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("listen: %s\n", err)
+		}
+	}()
+
+	// Wait for interrupt signal to gracefully shutdown the server with
+	// a timeout of 5 seconds.
+	quit := make(chan os.Signal, 1)
+	// kill (no param) default send syscall.SIGTERM
+	// kill -2 is syscall.SIGINT
+	// kill -9 is syscall.SIGKILL but can't be caught, so don't need to add it
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+	log.Println("Shutting down server...")
+
+	// The context is used to inform the server it has 5 seconds to finish
+	// the request it is currently handling
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Fatal("Server forced to shutdown:", err)
+	}
+
+	log.Println("Server exiting...")
 }
 
 func (this *GoKnockingHandler) GetHealth(c *gin.Context) {
