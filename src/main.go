@@ -44,7 +44,7 @@ func main() {
 		tick := time.Tick(time.Duration(config.Whitelist.CleanupIntervalSeconds) * time.Second)
 		for range tick {
 			log.Print("Vault cleanup start")
-			count, err := wlVault.CleanInvalidOrExpired()
+			count, err := wlVault.Cleanup()
 			if err != nil {
 				log.Panicf("failure cleaning whitelist vault: %v", err)
 			}

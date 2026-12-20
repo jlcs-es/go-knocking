@@ -14,7 +14,8 @@ type WhitelistVault struct {
 	db *bolt.DB
 }
 
-var WHITELIST_BUCKET = []byte("whitelist")
+var WHITELIST_IP_BUCKET = []byte("whitelist_ip")
+var WHITELIST_CIDR_BUCKET = []byte("whitelist_cidr")
 
 func OpenVault(path string) (*WhitelistVault, error) {
 	db, err := bolt.Open(path, 0600, &bolt.Options{Timeout: 1 * time.Second})
@@ -23,7 +24,8 @@ func OpenVault(path string) (*WhitelistVault, error) {
 	}
 
 	err = db.Update(func(tx *bolt.Tx) error {
-		tx.CreateBucketIfNotExists(WHITELIST_BUCKET)
+		tx.CreateBucketIfNotExists(WHITELIST_IP_BUCKET)
+		tx.CreateBucketIfNotExists(WHITELIST_CIDR_BUCKET)
 		return nil
 	})
 	if err != nil {
@@ -54,24 +56,34 @@ func (w *WhitelistVault) Close() error {
 }
 
 func (w *WhitelistVault) InsertEntry(ipOrCIDR string, expirationTime int64) error {
-	normalizedKey, err := normalizeIP(ipOrCIDR)
-	if err != nil {
-		return err
-	}
-
 	if isExpired(expirationTime, time.Now()) {
 		return fmt.Errorf("failure inserting entry IP [%s], ExpirationTime [%v]: already expired", ipOrCIDR, expirationTime)
 	}
 
-	return w.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(WHITELIST_BUCKET)
+	// Insert IP in IP Bucket
+	address, err2 := netip.ParseAddr(ipOrCIDR)
+	if err2 == nil {
+		return w.db.Update(func(tx *bolt.Tx) error {
+			b := tx.Bucket(WHITELIST_IP_BUCKET)
 
-		return b.Put([]byte(normalizedKey), timestampToByte(expirationTime))
-	})
+			return b.Put([]byte(address.String()), timestampToByte(expirationTime))
+		})
+	}
+
+	// Insert CIDR in CIDR Bucket
+	prefix, err1 := netip.ParsePrefix(ipOrCIDR)
+	if err1 == nil {
+		return w.db.Update(func(tx *bolt.Tx) error {
+			b := tx.Bucket(WHITELIST_CIDR_BUCKET)
+
+			return b.Put([]byte(prefix.String()), timestampToByte(expirationTime))
+		})
+	}
+
+	return fmt.Errorf("failure normalizing IP or CIDR [%s]: %v ; %v", ipOrCIDR, err1, err2)
 }
 
-// Loop over all the entries in the kv-storage
-// and return if any is still valid
+// Verify IP against all IP and CIDR entries and check expirationTimestamp
 func (w *WhitelistVault) VerifyIP(ip string) (bool, int64, error) {
 	// Check it is a valid IP
 	address, err := netip.ParseAddr(ip)
@@ -80,24 +92,72 @@ func (w *WhitelistVault) VerifyIP(ip string) (bool, int64, error) {
 	}
 
 	now := time.Now()
-	veredict := false
+
+	// Quick search in IP Bucket
+	valid, expirationTimestamp, err := w.searchInIPBucket(address, now)
+	if err != nil {
+		return false, 0, err
+	}
+
+	// If not valid in IP Bucket, loop over CIDR Bucket
+	if !valid {
+		valid, expirationTimestamp, err = w.searchInCIDRBucket(address, now)
+		if err != nil {
+			return false, 0, err
+		}
+	}
+
+	return valid, expirationTimestamp, nil
+}
+
+// Check if IP registered and then if expired
+func (w *WhitelistVault) searchInIPBucket(address netip.Addr, now time.Time) (bool, int64, error) {
+	valid := false
 	var expirationTimestamp int64
+	var err error
 
 	err = w.db.View(func(tx *bolt.Tx) error {
-		c := tx.Bucket(WHITELIST_BUCKET).Cursor()
+		b := tx.Bucket(WHITELIST_IP_BUCKET)
+		v := b.Get([]byte(address.String()))
+		if v == nil {
+			return nil
+		}
+		expirationTimestamp, err = byteToTimestamp(v)
+		if err != nil {
+			return err
+		}
+		if !isExpired(expirationTimestamp, now) {
+			valid = true
+		}
+		return nil
+	})
+	if err != nil {
+		return false, 0, err
+	}
+
+	return valid, expirationTimestamp, nil
+}
+
+// Loop over CIDR entries, check if CIDR contains the IP and then check if expired
+func (w *WhitelistVault) searchInCIDRBucket(address netip.Addr, now time.Time) (bool, int64, error) {
+	valid := false
+	var expirationTimestamp int64
+	var err error
+
+	err = w.db.View(func(tx *bolt.Tx) error {
+		c := tx.Bucket(WHITELIST_CIDR_BUCKET).Cursor()
 
 		for k, v := c.First(); k != nil; k, v = c.Next() {
-			ip_or_cidr := string(k)
 			// Check if IP matches key
-			if checkEqualsIP(address, ip_or_cidr) || checkIPinCIDR(address, ip_or_cidr) {
+			if checkIPinCIDR(address, string(k)) {
 				// Check if not expired
 				expirationTimestamp, err = byteToTimestamp(v)
 				if err != nil {
 					return err
 				}
 				if !isExpired(expirationTimestamp, now) {
-					veredict = true
-					return nil
+					valid = true
+					return nil // return early if not expired
 				}
 			}
 		}
@@ -107,16 +167,24 @@ func (w *WhitelistVault) VerifyIP(ip string) (bool, int64, error) {
 	if err != nil {
 		return false, 0, err
 	}
-	return veredict, expirationTimestamp, nil
+	return valid, expirationTimestamp, nil
 }
 
-// Loop over all the entries in the kv-storage
-// and return if any is still valid
-func (w *WhitelistVault) CleanInvalidOrExpired() (int, error) {
+func (w *WhitelistVault) Cleanup() (int, error) {
+	ipcount, err := w.cleanInvalidOrExpired(WHITELIST_IP_BUCKET)
+	if err != nil {
+		return ipcount, err
+	}
+	cidrcount, err := w.cleanInvalidOrExpired(WHITELIST_CIDR_BUCKET)
+
+	return ipcount + cidrcount, err
+}
+
+func (w *WhitelistVault) cleanInvalidOrExpired(bucket []byte) (int, error) {
 	now := time.Now()
 	count := 0
 	err := w.db.Update(func(tx *bolt.Tx) error {
-		c := tx.Bucket(WHITELIST_BUCKET).Cursor()
+		c := tx.Bucket(bucket).Cursor()
 
 		for k, v := c.First(); k != nil; k, v = c.Next() {
 			// Check if invalid value or expired
@@ -142,23 +210,19 @@ func (w *WhitelistVault) CleanInvalidOrExpired() (int, error) {
 func (w *WhitelistVault) GetAll() (map[string]int64, error) {
 	whitelisted := make(map[string]int64)
 	err := w.db.View(func(tx *bolt.Tx) error {
-		c := tx.Bucket(WHITELIST_BUCKET).Cursor()
+		c := tx.Bucket(WHITELIST_IP_BUCKET).Cursor()
 		for k, v := c.First(); k != nil; k, v = c.Next() {
-			// Check if invalid value or expired
+			expirationTimestamp, _ := byteToTimestamp(v)
+			whitelisted[string(k)] = expirationTimestamp
+		}
+		c = tx.Bucket(WHITELIST_CIDR_BUCKET).Cursor()
+		for k, v := c.First(); k != nil; k, v = c.Next() {
 			expirationTimestamp, _ := byteToTimestamp(v)
 			whitelisted[string(k)] = expirationTimestamp
 		}
 		return nil
 	})
 	return whitelisted, err
-}
-
-func checkEqualsIP(a netip.Addr, b string) bool {
-	addressB, err := netip.ParseAddr(b)
-	if err != nil {
-		return false
-	}
-	return a.Compare(addressB) == 0
 }
 
 func checkIPinCIDR(address netip.Addr, cidr string) bool {
