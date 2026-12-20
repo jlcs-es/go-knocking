@@ -37,19 +37,6 @@ func OpenVault(path string) (*WhitelistVault, error) {
 	}, nil
 }
 
-// Normalize the keys (IP or CIDR values) for our kv-storage
-func normalizeIP(ipOrCIDR string) (string, error) {
-	prefix, err1 := netip.ParsePrefix(ipOrCIDR)
-	if err1 == nil {
-		return prefix.String(), nil
-	}
-	address, err2 := netip.ParseAddr(ipOrCIDR)
-	if err2 == nil {
-		return address.String(), nil
-	}
-	return "", fmt.Errorf("failure normalizing IP or CIDR [%s]: %v ; %v", ipOrCIDR, err1, err2)
-}
-
 func (w *WhitelistVault) Close() error {
 	log.Print("closing whitelist vault db file...")
 	return w.db.Close()
