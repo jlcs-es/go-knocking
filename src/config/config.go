@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 
 	"go.yaml.in/yaml/v4"
@@ -42,7 +43,7 @@ type WhitelistConfiguration struct {
 type APIKeyConfiguration struct {
 	Name                 string `yaml:"name"`
 	Key                  string `yaml:"key"`
-	MaxTTL               string `yaml:"max_ttl"`
+	MaxTTL               int    `yaml:"max_ttl"`
 	AllowRemoteWhitelist bool   `yaml:"allow_remote_whitelist"`
 	AllowAdminWhitelist  bool   `yaml:"allow_admin_whitelist"`
 }
@@ -71,5 +72,18 @@ func LoadConfiguration(path string) (*Configuration, error) {
 	}
 
 	// TODO add validation
+	if len(config.APIKeys) == 0 {
+		return nil, errors.New("No configured API Keys")
+	}
+
 	return &config, nil
+}
+
+func (c *Configuration) GetAPIKeyConfiguration(apikey string) *APIKeyConfiguration {
+	for _, apiKeyConfig := range c.APIKeys {
+		if apiKeyConfig.Key == apikey {
+			return &apiKeyConfig
+		}
+	}
+	return nil
 }

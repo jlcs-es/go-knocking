@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -133,6 +134,10 @@ func main() {
 	log.Println("Server exiting...")
 }
 
+type ApiKeyHeader struct {
+	ApiKey string `header:"X-Api-Key" binding:"required"`
+}
+
 func (this *GoKnockingHandler) GetHealth(c *gin.Context) {
 	// TODO check config loaded
 	c.Status(http.StatusOK)
@@ -151,24 +156,92 @@ func (this *GoKnockingHandler) GetStatus(c *gin.Context) {
 func (this *GoKnockingHandler) GetVerify(c *gin.Context) {
 }
 
+type PostKnockBody struct {
+	IPAddress string `json:"ip_address"`
+	TTL       int    `json:"ttl"`
+}
+
 type PostKnockResponse struct {
 	WhitelistedEntry string `json:"whitelisted_entry"`
 	ExpiresAt        int64  `json:"expires_at"`
 	ExpiresInSeconds int64  `json:"expires_in_seconds"`
 }
 
+const MAX_KNOCK_BODY_BYTES = 4096
+const MAX_TTL = 5184000
+
 func (this *GoKnockingHandler) PostKnock(c *gin.Context) {
-	// TODO only allow with special api key
+	clientIP := c.ClientIP()
 
-	// TODO calculate expirationTimestamp, check max_ttl
+	// Get API Key from headers
+	h := ApiKeyHeader{}
+	if err := c.ShouldBindHeader(&h); err != nil {
+		log.Printf("Invalid or missing API key provided by [%s]", clientIP)
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
+		return
+	}
 
-	expiresAt := time.Now().Add(10 * time.Second).Unix()
-	this.WhitelistVault.InsertEntry(c.ClientIP(), expiresAt)
+	// Search the API Key entry in configuration
+	apiKeyConfiguration := this.Configuration.GetAPIKeyConfiguration(h.ApiKey)
+	if apiKeyConfiguration == nil {
+		log.Printf("Invalid or missing API key provided by [%s]: apikey=[%s...]", clientIP, h.ApiKey[:5])
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
+		return
+	}
+
+	// Wrap the body reader so only MaxUploadSize bytes are allowed
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MAX_KNOCK_BODY_BYTES)
+
+	// Read the request body
+	var body PostKnockBody
+	if err := c.ShouldBind(&body); err != nil {
+		log.Printf("Error reading knock body: %v", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Get IP or CIDR to register
+	ipOrCIDR := clientIP
+	if len(body.IPAddress) != 0 {
+		// Only with allowed api key
+		if !apiKeyConfiguration.AllowRemoteWhitelist {
+			log.Printf("API key lacks remote whitelist permission for client [%s] - apikeyName=[%s]: cidr=[%s]", clientIP, apiKeyConfiguration.Name, body.IPAddress)
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "API key lacks remote whitelist permission."})
+			return
+		}
+		// Only if safe prefix
+		if !isSafeCIDR(body.IPAddress) {
+			log.Printf("Unsafe CIDR by client [%s] - apikeyName=[%s]: cidr=[%s]", clientIP, apiKeyConfiguration.Name, body.IPAddress)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "CIDR range too broad. Maximum 65536 addresses allowed."})
+			return
+		}
+		ipOrCIDR = body.IPAddress
+	}
+
+	// Get TTL
+	max_ttl := min(MAX_TTL, apiKeyConfiguration.MaxTTL)
+	ttl := max_ttl
+	if body.TTL > 0 {
+		ttl = min(ttl, body.TTL)
+	}
+
+	// Calculate expirationTimestamp
+	expiresAt := time.Now().Add(time.Duration(ttl) * time.Second).Unix()
+
+	// Insert whitelist entry
+	err := this.WhitelistVault.InsertEntry(ipOrCIDR, expiresAt)
+	if err != nil {
+		log.Printf("Error inserting entry from [%s] - k: [%s] - v: [%d] - err: %v", clientIP, ipOrCIDR, expiresAt, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal error."})
+		return
+	}
+
+	log.Printf("Successfully whitelisted [%s] for [%d] seconds. Requested by [%s] - apikeyName=[%s]", ipOrCIDR, ttl, clientIP, apiKeyConfiguration.Name)
 
 	r := PostKnockResponse{
-		WhitelistedEntry: c.ClientIP(),
+		WhitelistedEntry: ipOrCIDR,
 		ExpiresAt:        expiresAt,
-		ExpiresInSeconds: 10,
+		ExpiresInSeconds: int64(ttl),
 	}
 	c.JSON(http.StatusOK, r)
 }
@@ -187,4 +260,18 @@ func (this *GoKnockingHandler) GetWhitelist(c *gin.Context) {
 		Whitelisted: whitelisted,
 	}
 	c.JSON(http.StatusOK, r)
+}
+
+func isSafeCIDR(cidr string) bool {
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil {
+		return false
+	}
+	if prefix.Addr().Is4() {
+		return prefix.Bits() >= 16
+	}
+	if prefix.Addr().Is6() {
+		return prefix.Bits() >= 64
+	}
+	return false
 }
