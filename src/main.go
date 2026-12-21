@@ -13,7 +13,9 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/jlcs-es/go-knocking/config"
+	"github.com/jlcs-es/go-knocking/ratelimit"
 	"github.com/jlcs-es/go-knocking/whitelist"
+	"golang.org/x/time/rate"
 )
 
 type GoKnockingHandler struct {
@@ -81,11 +83,17 @@ func main() {
 		log.Printf("configured CORS: %v", cors_config)
 	}
 
+	// Set Rate Limiter
+	rateLimiterMW := ratelimit.NewIPRateLimiter(
+		rate.Limit(config.Security.KnockRateLimit.Rate),
+		config.Security.KnockRateLimit.Burst,
+	).Middleware()
+
 	// Set endpoints
 	r.GET("/health", handler.GetHealth)
-	r.GET("/status", handler.GetStatus)
+	r.GET("/status", rateLimiterMW, handler.GetStatus)
 	r.GET("/verify", handler.GetVerify)
-	r.POST("/knock", handler.PostKnock)
+	r.POST("/knock", rateLimiterMW, handler.PostKnock)
 	r.GET("/whitelist", handler.GetWhitelist)
 
 	// Graceful shutdown server

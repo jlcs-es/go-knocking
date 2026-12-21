@@ -26,15 +26,12 @@ type SecurityConfiguration struct {
 	AlwaysAllowedIPs    []string               `yaml:"always_allowed_ips"`
 	ExcludedPaths       []string               `yaml:"excluded_paths"`
 	ExcludedPathsByHost map[string][]string    `yaml:"excluded_paths_by_host"`
-	MaxWhitelistEntries uint                   `yaml:"max_whitelist_entries"`
 	KnockRateLimit      KnockRateLimitSettings `yaml:"knock_rate_limit"`
 }
 
 type KnockRateLimitSettings struct {
-	WindowSeconds      uint `yaml:"window_seconds"`
-	SuccessfulRequests uint `yaml:"successful_requests"`
-	FailedRequests     uint `yaml:"failed_requests"`
-	MaxTrackedActors   uint `yaml:"max_tracked_actors"`
+	Rate  float64 `yaml:"rate"`
+	Burst int     `yaml:"burst"`
 }
 
 type WhitelistConfiguration struct {
@@ -54,12 +51,9 @@ func LoadConfiguration(path string) (*Configuration, error) {
 	// Define default values
 	config := Configuration{
 		Security: SecurityConfiguration{
-			MaxWhitelistEntries: 10_000,
 			KnockRateLimit: KnockRateLimitSettings{
-				WindowSeconds:      60,
-				SuccessfulRequests: 20,
-				FailedRequests:     30,
-				MaxTrackedActors:   100_000,
+				Rate:  10,
+				Burst: 20,
 			},
 		},
 		Whitelist: WhitelistConfiguration{

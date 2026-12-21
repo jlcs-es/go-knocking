@@ -8,6 +8,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
+	golang.org/x/time v0.16.0
 )
 
 require (

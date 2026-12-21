@@ -45,87 +45,24 @@ security:
     # request comes through a trusted proxy that forwards host/path metadata.
     # "jellyfin.your-domain.com":
     #   - "/health"
-  # Maximum number of entries in the whitelist (default: 10000)
-  max_whitelist_entries: 12345
   knock_rate_limit:
-    # Sliding-window limits per resolved client IP.
-    window_seconds: 40
-    successful_requests: 40
-    failed_requests: 40
-    # Maximum number of distinct client IPs tracked at once. The actor identity
-    # is client-claimable via X-Forwarded-For behind a trusted proxy, so this
-    # cap bounds the rate limiter's memory; least-recently created actors are
-    # dropped (losing their throttle history) when the cap is hit.
-    max_tracked_actors: 123456
+    rate: 5
+    burst: 10
 
 whitelist:
-  # The path where the whitelist file will be stored.
-  # Use a .json file under /data, /tmp, or the process working directory.
-  # Set KNOCKER_CONFIG_PATH to your real knocker.yaml; this example file is the schema reference.
-  # The docker-compose.yml file will mount a volume to this location.
   storage_path: "whitelist.db"
   cleanup_interval_seconds: 30
 
-# Firewalld integration for advanced network-level firewall control
-# This creates dynamic firewall rules that automatically expire based on TTL
-firewalld:
-  enabled: false  # Set to true to enable firewalld integration (requires container to run as root and have access to system dbus socket)
-  zone_name: "knocker"  # Name of the firewalld zone to create
-                        # WARNING: Zone won't be cleaned up automatically on shutdown
-  zone_priority: -100  # Zone priority (negative numbers = higher priority)
-                       # Default -100 ensures knocker rules take precedence
-  # zone_target: "default"  # Optional: Set the zone target (default: not set)
-                            # Options: "default", "ACCEPT", "REJECT", "DROP"
-                            # "default" = practically matches reject behavior
-                            # "ACCEPT" = Accept all packets not matched by rules set by knocker
-                            # "REJECT" = Reject all packets not matched by rules set by knocker
-                            # "DROP" = Silently drop all packets not matched by rules set by knocker
-                            # Note: When not specified, the zone target is not set, and the default target will be used.
-                            # Firewalld docs: https://firewalld.org/documentation/zone/options.html
-  default_action: "drop"  # Action for blocked traffic on monitored ports:
-                          # "drop" = silently discard (attackers don't know service exists)
-                          # "reject" = refuse connection (faster for legitimate clients)
-  monitored_ports:
-    # Only these ports will be protected by knocker firewall rules
-    # Unmonitored ports remain unaffected by knocker
-    # Only whitelisted IPs can access these specific ports
-    - port: 80
-      protocol: tcp
-    - port: 443
-      protocol: tcp
-    - port: 22
-      protocol: tcp
-  monitored_ips:
-    # IP ranges that the firewalld zone will apply to
-    # MUST include network mask (e.g., /32 for single IPv4 host, /128 for single IPv6 host)
-    # 
-    # WARNING: Using 0.0.0.0/0 or ::/0 applies DROP/REJECT rules to ALL traffic
-    # at high priority. This will block ALL access to monitored ports by default.
-    # Start with narrow ranges (your WAN subnet) and expand carefully.
-    #
-    # Examples:
-    # - "192.168.1.100/32"    # Single IPv4 host
-    # - "192.168.1.0/24"      # IPv4 subnet
-    # - "2001:db8::1/128"     # Single IPv6 host
-    # - "2001:db8::/32"       # IPv6 prefix
-    # - "203.0.113.0/24"      # Your WAN IPv4 range
-    # - "2001:db8:1234::/48"  # Your WAN IPv6 range
-    # - "0.0.0.0/0"           # All IPv4 (USE WITH EXTREME CAUTION)
-    # - "::/0"                # All IPv6 (USE WITH EXTREME CAUTION)
-    - "203.0.113.0/24"        # Example WAN IPv4 range - CHANGE THIS
-    - "2001:db8:1234::/48"    # Example WAN IPv6 range - CHANGE THIS
-  
-  # CONTAINER REQUIREMENTS:
-  # - Must run as root (user: "0:0")
-  # - Needs NET_ADMIN capability
-  # - Requires system dbus mount: /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
-  # - Host must have firewalld installed and running
-  #
-  # See docs/FIREWALLD_INTEGRATION.md for complete setup instructions
-
-  # Add at least one entry with a newly generated secret before starting.
-  # Example generation: `openssl rand -hex 32`
 api_keys:
   - name: foo
     key: bar
-
+  - name: foo2
+    key: bar2
+    max_ttl: 500
+    allow_remote_whitelist: true
+    allow_admin_whitelist: false
+  - name: foo3
+    key: bar3
+    max_ttl: 1500
+    allow_remote_whitelist: true
+    allow_admin_whitelist: true
