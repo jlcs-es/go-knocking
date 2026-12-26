@@ -154,6 +154,12 @@ func (this *GoKnockingHandler) GetStatus(c *gin.Context) {
 }
 
 func (this *GoKnockingHandler) GetVerify(c *gin.Context) {
+	ok, _, _ := this.WhitelistVault.VerifyIP(c.ClientIP())
+	if ok {
+		c.Status(http.StatusOK)
+	} else {
+		c.Status(http.StatusForbidden) // 403 instead of 401 to avoid apps loging out
+	}
 }
 
 type PostKnockBody struct {
