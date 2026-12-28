@@ -44,7 +44,7 @@ func generateRandomAPIKey() {
 	}
 	fmt.Println("Generated new random API Key")
 	fmt.Println("! Copy the hash into your configuration file")
-	fmt.Println("! Save the cleartext for use in your clients\n")
+	fmt.Println("! Save the cleartext for use in your clients")
 	fmt.Printf("* API Key: %s\n", cleartext)
 	fmt.Printf("* Hashed: %s\n", hashed)
 }
