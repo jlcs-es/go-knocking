@@ -15,9 +15,9 @@ Like port-knocking but for your reverse proxy.
 - Rate limiting is delegated to the [time/rate](golang.org/x/time/rate) library.
 - Focus on the Forward Auth design, leave out the FirewallD integration
 - Return 403 Forbidden instead of 401 to avoid apps to auto-logout users
+- Protect API Keys by not leaving them in cleartext in the configuration file
+- Provide command to generate hashed api keys
 - TODO: option to return 302 to redirect to knocking frontend (test how apps handle it)
-- TODO: protect API Keys by not leaving them in cleartext in the configuration file
-- TODO: provide command to generate hashed api keys
 - TODO: embed the frontend web app to avoid relying on third party pages
 - TODO: check custom header on /verify so apps that allow custom headers (e.g. immich) can perform auto-knocking
 - TODO: define scopes for API keys to allow more actions and personalisation for each key
@@ -43,8 +43,8 @@ sequenceDiagram
     Proxy->>Go-Knocking: [Forward-Auth] GET /verify
     Go-Knocking-->>Go-Knocking: check always_allowed_ips / excluded_paths / whitelist
     alt IP not whitelisted
-        Go-Knocking-->>Proxy: 401 Unauthorized
-        Proxy-->>User: 401 Unauthorized*
+        Go-Knocking-->>Proxy: 403 Forbidden
+        Proxy-->>User: 403 Forbidden
     else IP whitelisted
         Go-Knocking-->>Proxy: 200 OK
         Proxy->>Service: forward request
@@ -60,7 +60,6 @@ sequenceDiagram
     Go-Knocking-->>User: 200 OK (whitelisted_entry, expires_at, expires_in_seconds)
 ```
 
-\* To avoid apps auto-unlogging a user on a 401 response, you could overwrite this response in you reverse proxy to return a 403 Forbidden instead, like Crowdsec Bouncer does.
 
 ### Multiple Forward Auths
 
@@ -78,8 +77,8 @@ sequenceDiagram
     Proxy->>Go-Knocking: [Forward-Auth] GET /verify
     Go-Knocking-->>Go-Knocking: check always_allowed_ips / excluded_paths / whitelist
     alt IP not whitelisted
-        Go-Knocking-->>Proxy: 401 Unauthorized
-        Proxy-->>User: 401 Unauthorized*
+        Go-Knocking-->>Proxy: 403 Forbidden
+        Proxy-->>User: 403 Forbidden
     else IP whitelisted
         Go-Knocking-->>Proxy: 200 OK
         Proxy->>Authelia: [Forward-Auth] /api/authz/forward-auth
