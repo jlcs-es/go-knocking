@@ -1,10 +1,14 @@
 package config
 
 import (
+	"crypto/rand"
 	"errors"
+	"log"
 	"os"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/matthewhartstonge/argon2"
 )
 
 type Configuration struct {
@@ -81,9 +85,29 @@ func LoadConfiguration(path string) (*Configuration, error) {
 
 func (c *Configuration) GetAPIKeyConfiguration(apikey string) *APIKeyConfiguration {
 	for _, apiKeyConfig := range c.APIKeys {
-		if apiKeyConfig.Key == apikey {
+		ok, err := argon2.VerifyEncoded([]byte(apikey), []byte(apiKeyConfig.Key))
+
+		if err != nil {
+			log.Printf("failure verifying API Key [%.4s...], apiKeyConfig Name:[%s]: %v", apikey, apiKeyConfig.Name, err)
+			continue
+		}
+
+		if ok {
 			return &apiKeyConfig
 		}
 	}
 	return nil
+}
+
+func GenerateRandomAPIKey() (cleartext, hashed string, err error) {
+	argon := argon2.DefaultConfig()
+
+	cleartext = rand.Text()
+
+	encoded, err := argon.HashEncoded([]byte("p@ssw0rd"))
+	if err != nil {
+		return "", "", err
+	}
+
+	return cleartext, string(encoded), nil
 }

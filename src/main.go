@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -20,7 +21,32 @@ import (
 )
 
 func main() {
-	startBackendServer()
+
+	argsWithoutProg := os.Args[1:]
+	if len(argsWithoutProg) == 0 {
+		startBackendServer()
+		return
+	}
+
+	switch argsWithoutProg[0] {
+	case "generate-api-key":
+		generateRandomAPIKey()
+	default:
+		fmt.Println("unknown command")
+		os.Exit(1)
+	}
+}
+
+func generateRandomAPIKey() {
+	cleartext, hashed, err := config.GenerateRandomAPIKey()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("Generated new random API Key")
+	fmt.Println("! Copy the hash into your configuration file")
+	fmt.Println("! Save the cleartext for use in your clients\n")
+	fmt.Printf("* API Key: %s\n", cleartext)
+	fmt.Printf("* Hashed: %s\n", hashed)
 }
 
 func startBackendServer() {

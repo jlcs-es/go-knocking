@@ -55,14 +55,14 @@ whitelist:
 
 api_keys:
   - name: foo
-    key: bar
+    key: '$argon2id$v=19$m=65536,t=3,p=4$qlb4BCRNROGbdBTIuSfmLQ$48e9XJ8u1lerglYpugB5fbXqyA3cct4MkgTcIvPBFTE' # AXPULXPBNB3XLLV3ZFEIJQOMEI
   - name: foo2
-    key: bar2
+    key: '$argon2id$v=19$m=65536,t=3,p=4$qMXrC9XSBJzfpJJt95LMzg$lDwLv096jJhrOiUCQKCtUTstsjkXYOBEI6KjX+FnnSk' # WXD4INIQIJL56PLPA7LKWAIH6F
     max_ttl: 500
     allow_remote_whitelist: true
     allow_admin_whitelist: false
   - name: foo3
-    key: bar3
+    key: '$argon2id$v=19$m=65536,t=3,p=4$M0BHgcefFPIrhZZ4jjhxTA$HgR5NBiFNW8x5Z+zc8QyIHPCEBRrun4X88qbnkdyy/s' # T6V2YWVEQBCHCMCMDQ6OLRYWTX
     max_ttl: 1500
     allow_remote_whitelist: true
     allow_admin_whitelist: true
