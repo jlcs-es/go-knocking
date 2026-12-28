@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/netip"
@@ -139,7 +140,6 @@ type ApiKeyHeader struct {
 }
 
 func (this *GoKnockingHandler) GetHealth(c *gin.Context) {
-	// TODO check config loaded
 	c.Status(http.StatusOK)
 }
 
@@ -151,6 +151,29 @@ type GetStatusResponse struct {
 }
 
 func (this *GoKnockingHandler) GetStatus(c *gin.Context) {
+	// Only allow with api key
+	_, err := this.getAPIKeyOrUnauthorized(c)
+	if err != nil {
+		log.Print(err.Error())
+		return
+	}
+
+	ok, expirationTimestamp, err := this.WhitelistVault.VerifyIP(c.ClientIP())
+	if err != nil {
+		log.Printf("Error verifying client IP [%s]: %v", c.ClientIP(), err)
+		c.Status(http.StatusInternalServerError)
+		return
+	}
+
+	expiresInSeconds := time.Until(time.Unix(expirationTimestamp, 0))
+
+	r := GetStatusResponse{
+		IPAddress:        c.ClientIP(),
+		Whitelisted:      ok,
+		ExpiresAt:        expirationTimestamp,
+		ExpiresInSeconds: int64(expiresInSeconds),
+	}
+	c.JSON(http.StatusOK, r)
 }
 
 func (this *GoKnockingHandler) GetVerify(c *gin.Context) {
@@ -179,19 +202,10 @@ const MAX_TTL = 5184000
 func (this *GoKnockingHandler) PostKnock(c *gin.Context) {
 	clientIP := c.ClientIP()
 
-	// Get API Key from headers
-	h := ApiKeyHeader{}
-	if err := c.ShouldBindHeader(&h); err != nil {
-		log.Printf("Invalid or missing API key provided by [%s]", clientIP)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
-		return
-	}
-
-	// Search the API Key entry in configuration
-	apiKeyConfiguration := this.Configuration.GetAPIKeyConfiguration(h.ApiKey)
-	if apiKeyConfiguration == nil {
-		log.Printf("Invalid or missing API key provided by [%s]: apikey=[%s...]", clientIP, h.ApiKey[:5])
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
+	// Get API Key
+	apiKeyConfiguration, err := this.getAPIKeyOrUnauthorized(c)
+	if err != nil {
+		log.Print(err.Error())
 		return
 	}
 
@@ -235,7 +249,7 @@ func (this *GoKnockingHandler) PostKnock(c *gin.Context) {
 	expiresAt := time.Now().Add(time.Duration(ttl) * time.Second).Unix()
 
 	// Insert whitelist entry
-	err := this.WhitelistVault.InsertEntry(ipOrCIDR, expiresAt)
+	err = this.WhitelistVault.InsertEntry(ipOrCIDR, expiresAt)
 	if err != nil {
 		log.Printf("Error inserting entry from [%s] - k: [%s] - v: [%d] - err: %v", clientIP, ipOrCIDR, expiresAt, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal error."})
@@ -257,7 +271,17 @@ type GetWhitelistResponse struct {
 }
 
 func (this *GoKnockingHandler) GetWhitelist(c *gin.Context) {
-	// TODO only allow with special api key
+	// Only allow with special api key
+	apiKeyConfiguration, err := this.getAPIKeyOrUnauthorized(c)
+	if err != nil {
+		log.Print(err.Error())
+		return
+	}
+	if !apiKeyConfiguration.AllowAdminWhitelist {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Action Forbidden."})
+		return
+	}
+
 	whitelisted, err := this.WhitelistVault.GetAll()
 	if err != nil {
 		log.Panicf("failed to get whitelist: %v", err)
@@ -280,4 +304,24 @@ func isSafeCIDR(cidr string) bool {
 		return prefix.Bits() >= 64
 	}
 	return false
+}
+
+func (this *GoKnockingHandler) getAPIKeyOrUnauthorized(c *gin.Context) (*config.APIKeyConfiguration, error) {
+	clientIP := c.ClientIP()
+
+	// Get API Key from headers
+	h := ApiKeyHeader{}
+	if err := c.ShouldBindHeader(&h); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
+		return nil, fmt.Errorf("Invalid or missing API key provided by [%s]", clientIP)
+	}
+
+	// Search the API Key entry in configuration
+	apiKeyConfiguration := this.Configuration.GetAPIKeyConfiguration(h.ApiKey)
+	if apiKeyConfiguration == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
+		return nil, fmt.Errorf("Invalid or missing API key provided by [%s]: apikey=[%s...]", clientIP, h.ApiKey[:5])
+	}
+
+	return apiKeyConfiguration, nil
 }
