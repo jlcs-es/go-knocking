@@ -104,7 +104,7 @@ func GenerateRandomAPIKey() (cleartext, hashed string, err error) {
 
 	cleartext = rand.Text()
 
-	encoded, err := argon.HashEncoded([]byte("p@ssw0rd"))
+	encoded, err := argon.HashEncoded([]byte(cleartext))
 	if err != nil {
 		return "", "", err
 	}

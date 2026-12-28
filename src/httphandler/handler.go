@@ -205,7 +205,7 @@ func (this *GoKnockingHandler) getAPIKeyOrUnauthorized(c *gin.Context) (*config.
 	apiKeyConfiguration := this.Configuration.GetAPIKeyConfiguration(h.ApiKey)
 	if apiKeyConfiguration == nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid or missing API key."})
-		return nil, fmt.Errorf("Invalid or missing API key provided by [%s]: apikey=[%.4s...]", clientIP, h.ApiKey)
+		return nil, fmt.Errorf("Invalid or missing API key provided by [%s]", clientIP)
 	}
 
 	return apiKeyConfiguration, nil
