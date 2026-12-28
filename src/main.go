@@ -216,7 +216,7 @@ func (this *GoKnockingHandler) PostKnock(c *gin.Context) {
 	var body PostKnockBody
 	if err := c.ShouldBind(&body); err != nil {
 		log.Printf("Error reading knock body: %v", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "error reading knock body"})
 		return
 	}
 
@@ -278,7 +278,7 @@ func (this *GoKnockingHandler) GetWhitelist(c *gin.Context) {
 		return
 	}
 	if !apiKeyConfiguration.AllowAdminWhitelist {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Action Forbidden."})
+		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden."})
 		return
 	}
 
