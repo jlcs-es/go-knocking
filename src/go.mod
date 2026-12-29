@@ -4,8 +4,8 @@ go 1.27.4
 
 require (
 	github.com/alecthomas/assert/v2 v2.11.0
-	github.com/gin-contrib/cors v1.7.12
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-contrib/cors v1.7.13
+	github.com/gin-gonic/gin v1.13.0
 	github.com/matthewhartstonge/argon2 v1.6.8
 	go.etcd.io/bbolt v1.5.1
 	go.yaml.in/yaml/v4 v4.0.0
